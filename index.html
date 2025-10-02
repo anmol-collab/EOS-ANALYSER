@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Thermodynamic Analysis Web App</title>
+    <!-- Tailwind CSS for styling -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Plotly.js for interactive charts -->
+    <script src="https://cdn.plot.ly/plotly-latest.min.js"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        /* Custom styles for a polished look */
+        body {
+            background-color: #111827; /* Dark background */
+            color: #d1d5db; /* Light gray text */
+            font-family: 'Inter', sans-serif;
+        }
+        .card {
+            background-color: #1f2937;
+            border: 1px solid #374151;
+            border-radius: 0.75rem;
+            box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
+        }
+        .control-label {
+            font-weight: 500;
+            color: #9ca3af;
+        }
+        .form-input, .form-select {
+            background-color: #374151;
+            border: 1px solid #4b5563;
+            border-radius: 0.5rem;
+            color: #e5e7eb;
+            transition: border-color 0.2s;
+        }
+        .form-input:focus, .form-select:focus {
+            outline: none;
+            border-color: #3b82f6;
+            box-shadow: 0 0 0 2px #1e40af;
+        }
+        .btn-primary {
+            background-color: #2563eb;
+            transition: background-color 0.2s;
+        }
+        .btn-primary:hover {
+            background-color: #1d4ed8;
+        }
+        .plot-container {
+            border: 1px solid #374151;
+        }
+        /* Loading Spinner */
+        #loader {
+            border: 5px solid #374151;
+            border-top: 5px solid #3b82f6;
+            border-radius: 50%;
+            width: 50px;
+            height: 50px;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body class="antialiased">
+    <div class="container mx-auto p-4 md:p-8 max-w-7xl">
+
+        <header class="text-center mb-8">
+            <h1 class="text-4xl font-bold text-white tracking-tight">Thermodynamic Analysis Dashboard</h1>
+            <p class="text-lg text-gray-400 mt-2">Interactive analysis using Cubic Equations of State</p>
+        </header>
+
+        <!-- Error Display Area -->
+        <div id="error-container" class="hidden bg-red-900 border border-red-600 text-red-100 px-4 py-3 rounded-lg relative mb-6" role="alert">
+            <strong class="font-bold">Error: </strong>
+            <span class="block sm:inline" id="error-message"></span>
+        </div>
+
+        <!-- Main Grid Layout -->
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+
+            <!-- Controls Column -->
+            <div class="lg:col-span-1 flex flex-col gap-6">
+                <!-- Fuel Selection Card -->
+                <div class="card p-6">
+                    <h2 class="text-xl font-semibold text-white mb-4 border-b border-gray-600 pb-2">1. System Setup</h2>
+                    <div class="space-y-4">
+                        <div>
+                            <label for="fuel1" class="control-label block mb-1">Primary Substance</label>
+                            <select id="fuel1" class="form-select w-full p-2"></select>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Mixing Card -->
+                <div class="card p-6">
+                    <div class="flex items-center justify-between mb-4 border-b border-gray-600 pb-2">
+                         <h2 class="text-xl font-semibold text-white">2. Binary Mixture</h2>
+                         <input type="checkbox" id="mixing_enabled" class="form-input h-5 w-5 rounded">
+                    </div>
+                    <div id="mixing-controls" class="space-y-4 opacity-50 transition-opacity">
+                        <div>
+                            <label for="fuel2" class="control-label block mb-1">Second Substance</label>
+                            <select id="fuel2" class="form-select w-full p-2"></select>
+                        </div>
+                        <div>
+                             <label for="x1" class="control-label block mb-1">Primary Mole Fraction (<span id="x1-label">0.50</span>)</label>
+                             <input type="range" id="x1" min="0.05" max="0.95" step="0.01" value="0.5" class="w-full">
+                        </div>
+                         <div>
+                            <label for="kij" class="control-label block mb-1">Interaction Param. (kᵢⱼ)</label>
+                            <input type="number" id="kij" value="0.0" step="0.01" class="form-input w-full p-2">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- EOS & Parameters Card -->
+                <div class="card p-6">
+                     <h2 class="text-xl font-semibold text-white mb-4 border-b border-gray-600 pb-2">3. Analysis Parameters</h2>
+                     <div class="mb-4">
+                        <label class="control-label block mb-2">Equations of State (EOS)</label>
+                        <div class="grid grid-cols-2 gap-2 text-sm">
+                           <div><input type="checkbox" id="eos-pr" value="PR" checked class="form-input mr-2">Peng-Robinson</div>
+                           <div><input type="checkbox" id="eos-srk" value="SRK" checked class="form-input mr-2">SRK</div>
+                           <div><input type="checkbox" id="eos-rk" value="RK" class="form-input mr-2">Redlich-Kwong</div>
+                           <div><input type="checkbox" id="eos-vdw" value="vdW" class="form-input mr-2">Van der Waals</div>
+                           <div class="col-span-2"><input type="checkbox" id="eos-vdw-cs" value="vdW-CS" class="form-input mr-2">vdW + Carnahan-Starling</div>
+                        </div>
+                     </div>
+                     <div class="grid grid-cols-2 gap-4">
+                         <div>
+                            <label for="tmin" class="control-label block text-sm mb-1">T min (K)</label>
+                            <input type="number" id="tmin" value="300" class="form-input w-full p-2 text-sm">
+                         </div>
+                         <div>
+                            <label for="tmax" class="control-label block text-sm mb-1">T max (K)</label>
+                            <input type="number" id="tmax" value="600" class="form-input w-full p-2 text-sm">
+                         </div>
+                         <div>
+                            <label for="pmin" class="control-label block text-sm mb-1">P min (MPa)</label>
+                            <input type="number" id="pmin" value="0.1" class="form-input w-full p-2 text-sm">
+                         </div>
+                         <div>
+                            <label for="pmax" class="control-label block text-sm mb-1">P max (MPa)</label>
+                            <input type="number" id="pmax" value="10" class="form-input w-full p-2 text-sm">
+                         </div>
+                         <div class="col-span-2">
+                            <label for="ts_p" class="control-label block text-sm mb-1">T-S Diagram Pressure (MPa)</label>
+                            <input type="number" id="ts_p" value="1.0" class="form-input w-full p-2 text-sm">
+                         </div>
+                     </div>
+                </div>
+                 <button id="analyze-btn" class="w-full btn-primary font-bold py-3 px-4 rounded-lg text-white text-lg shadow-lg">
+                    🚀 Generate Analysis
+                </button>
+            </div>
+
+            <!-- Results Column -->
+            <div class="lg:col-span-2 flex flex-col gap-6">
+                <div id="results-area" class="card p-4 space-y-6 hidden">
+                     <!-- Loading Spinner -->
+                    <div id="loader-container" class="flex justify-center items-center py-20 hidden">
+                         <div id="loader"></div>
+                    </div>
+                     <!-- Plots will be injected here -->
+                    <div id="plot-outputs" class="grid grid-cols-1 gap-6">
+                        <div id="properties-table" class="card p-4 border-gray-700"></div>
+                        <div id="pv-chart" class="w-full h-96 plot-container rounded-lg"></div>
+                        <div id="ts-chart" class="w-full h-96 plot-container rounded-lg"></div>
+                        <div id="zp-chart" class="w-full h-96 plot-container rounded-lg"></div>
+                    </div>
+                </div>
+                <div id="welcome-message" class="card p-10 text-center flex flex-col justify-center items-center h-full">
+                    <h3 class="text-2xl font-semibold text-white">Welcome!</h3>
+                    <p class="text-gray-400 mt-2">Adjust your parameters on the left and click "Generate Analysis" to see the results.</p>
+                </div>
+            </div>
+
+        </div>
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            const API_URL = 'http://127.0.0.1:5000'; // Backend server URL
+
+            // --- Element References ---
+            const fuel1Select = document.getElementById('fuel1');
+            const fuel2Select = document.getElementById('fuel2');
+            const mixingEnabledCheckbox = document.getElementById('mixing_enabled');
+            const mixingControls = document.getElementById('mixing-controls');
+            const x1Slider = document.getElementById('x1');
+            const x1Label = document.getElementById('x1-label');
+            const analyzeBtn = document.getElementById('analyze-btn');
+            const resultsArea = document.getElementById('results-area');
+            const welcomeMessage = document.getElementById('welcome-message');
+            const loaderContainer = document.getElementById('loader-container');
+            const plotOutputs = document.getElementById('plot-outputs');
+            const errorContainer = document.getElementById('error-container');
+            const errorMessage = document.getElementById('error-message');
+
+            // --- Plotly Layout Configuration ---
+            const plotlyLayoutTemplate = {
+                paper_bgcolor: '#1f2937',
+                plot_bgcolor: '#1f2937',
+                font: { color: '#d1d5db' },
+                xaxis: { gridcolor: '#374151', linecolor: '#4b5563', zerolinecolor: '#4b5563' },
+                yaxis: { gridcolor: '#374151', linecolor: '#4b5563', zerolinecolor: '#4b5563' },
+                legend: { x: 1, xanchor: 'right', y: 1 }
+            };
+
+            // --- UI Helper Functions ---
+            function showError(message) {
+                errorMessage.textContent = message;
+                errorContainer.classList.remove('hidden');
+            }
+
+            function clearError() {
+                errorContainer.classList.add('hidden');
+            }
+
+            // --- Initial Setup ---
+            // Fetch the list of fuels from the backend and populate the dropdowns
+            async function initializeFuels() {
+                try {
+                    const response = await fetch(`${API_URL}/get_fuels`);
+                    if (!response.ok) {
+                        const errData = await response.json();
+                        throw new Error(errData.error || `Server responded with status: ${response.status}`);
+                    }
+                    const fuels = await response.json();
+                    fuels.forEach(fuel => {
+                        const option = `<option value="${fuel}">${fuel}</option>`;
+                        fuel1Select.innerHTML += option;
+                        fuel2Select.innerHTML += option;
+                    });
+                    // Set default selections
+                    fuel1Select.value = 'Methane (CH4)';
+                    fuel2Select.value = 'Ethane (C2H6)';
+                } catch (error) {
+                    console.error("Failed to load fuels:", error);
+                    showError(`Could not connect to the backend to fetch substance list. Please ensure the server is running. Details: ${error.message}`);
+                }
+            }
+
+            initializeFuels();
+
+            // --- Event Listeners ---
+            mixingEnabledCheckbox.addEventListener('change', () => {
+                const isEnabled = mixingEnabledCheckbox.checked;
+                mixingControls.style.opacity = isEnabled ? '1' : '0.5';
+                Array.from(mixingControls.querySelectorAll('select, input')).forEach(el => {
+                    el.disabled = !isEnabled;
+                });
+            });
+            mixingEnabledCheckbox.dispatchEvent(new Event('change')); // Trigger to set initial state
+
+            x1Slider.addEventListener('input', () => {
+                x1Label.textContent = parseFloat(x1Slider.value).toFixed(2);
+            });
+
+            analyzeBtn.addEventListener('click', runAnalysis);
+
+            // --- Core Functions ---
+            async function runAnalysis() {
+                clearError();
+                welcomeMessage.classList.add('hidden');
+                resultsArea.classList.remove('hidden');
+                plotOutputs.classList.add('hidden');
+                loaderContainer.classList.remove('hidden');
+
+                // 1. Gather all configuration from the UI
+                const eos_list = Array.from(document.querySelectorAll('input[id^="eos-"]:checked')).map(el => el.value);
+                if (eos_list.length === 0) {
+                    showError('Please select at least one Equation of State to perform the analysis.');
+                    loaderContainer.classList.add('hidden');
+                    return;
+                }
+
+                const config = {
+                    fuel1: fuel1Select.value,
+                    mixing_enabled: mixingEnabledCheckbox.checked,
+                    fuel2: fuel2Select.value,
+                    x1: parseFloat(x1Slider.value),
+                    kij: parseFloat(document.getElementById('kij').value),
+                    eos_list: eos_list,
+                    params: {
+                        tmin: parseFloat(document.getElementById('tmin').value),
+                        tmax: parseFloat(document.getElementById('tmax').value),
+                        pmin: parseFloat(document.getElementById('pmin').value),
+                        pmax: parseFloat(document.getElementById('pmax').value),
+                        ts_p: parseFloat(document.getElementById('ts_p').value),
+                    }
+                };
+
+                // 2. Send configuration to the backend
+                try {
+                    const response = await fetch(`${API_URL}/analyze`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(config)
+                    });
+
+                    if (!response.ok) {
+                        const err = await response.json();
+                        throw new Error(err.error || `The server returned an error: ${response.status}`);
+                    }
+
+                    const data = await response.json();
+                    
+                    // 3. Render the results
+                    renderResults(data, config);
+
+                } catch (error) {
+                    console.error("Analysis failed:", error);
+                    showError(`An error occurred during analysis: ${error.message}`);
+                    resultsArea.classList.add('hidden'); // Hide results area on error
+                    welcomeMessage.classList.remove('hidden');
+                } finally {
+                    loaderContainer.classList.add('hidden');
+                    plotOutputs.classList.remove('hidden');
+                }
+            }
+            
+            function renderResults(data, config) {
+                // Render Properties Table
+                const tableContainer = document.getElementById('properties-table');
+                let tableHTML = `<h3 class="text-lg font-semibold text-white mb-2">System Properties</h3><div class="overflow-x-auto"><table class="w-full text-sm text-left">`;
+                for (const [key, value] of Object.entries(data.properties)) {
+                    tableHTML += `<tr><td class="py-1 pr-4 font-medium text-gray-400">${key}</td><td class="py-1 text-white">${value}</td></tr>`;
+                }
+                tableHTML += `</table></div>`;
+                tableContainer.innerHTML = tableHTML;
+
+                // Define plot layouts with dynamic titles
+                const tAvg = ((config.params.tmin + config.params.tmax) / 2).toFixed(0);
+                const pvLayout = { ...plotlyLayoutTemplate, title: 'P-V Isotherms', xaxis: { title: 'Molar Volume (L/mol)'}, yaxis: { title: 'Pressure (MPa)' } };
+                const tsLayout = { ...plotlyLayoutTemplate, title: `T-S Diagram @ ${config.params.ts_p} MPa`, xaxis: { title: 'Entropy (J/mol·K)' }, yaxis: { title: 'Temperature (K)' } };
+                const zpLayout = { ...plotlyLayoutTemplate, title: `Z vs. P @ ${tAvg} K`, xaxis: { title: 'Pressure (MPa)' }, yaxis: { title: 'Compressibility (Z)' } };
+
+                // Render Plots
+                Plotly.newPlot('pv-chart', data.plots.pv, pvLayout, {responsive: true});
+                Plotly.newPlot('ts-chart', data.plots.ts, tsLayout, {responsive: true});
+                Plotly.newPlot('zp-chart', data.plots.zp, zpLayout, {responsive: true});
+            }
+        });
+    </script>
+</body>
+</html>
